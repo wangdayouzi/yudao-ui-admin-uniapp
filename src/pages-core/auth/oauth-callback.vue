@@ -11,6 +11,7 @@ import { useToast } from '@wot-ui/ui/components/wd-toast'
 import type { IAuthLoginRes } from '@/api/types/login'
 import { LOGIN_PAGE } from '@/router/config'
 import { useTokenStore } from '@/store/token'
+import { useUserStore } from '@/store/user'
 import {
   ensureDecodeURIComponent,
   isDoubleTokenMode,
@@ -62,8 +63,7 @@ onLoad((options) => {
   if (!options?.token) {
     if (options?.error) {
       toast.error(ensureDecodeURIComponent(options.error) || '登录失败')
-    }
-    else {
+    } else {
       toast.info('无效的回调地址')
     }
     redirectToLogin()
@@ -75,6 +75,10 @@ onLoad((options) => {
 /** 回调处理：解析 token 并完成登录 */
 async function handleCallback(options: Record<string, any>) {
   try {
+    const tenantId = Number(options.tenantId)
+    if (Number.isSafeInteger(tenantId) && tenantId > 0) {
+      useUserStore().setTenantId(tenantId)
+    }
     const tokenStore = useTokenStore()
     // 根据认证模式组装 token 信息（双 token：accessToken/refreshToken/expiresTime；单 token：token/expiresIn）
     const tokenInfo: IAuthLoginRes = isDoubleTokenMode
@@ -91,7 +95,7 @@ async function handleCallback(options: Record<string, any>) {
 
     // #ifdef APP-PLUS
     // App 端预留：web-view 场景下把 token 回传给原生层（需配合原生 web-view 使用）
-    // @ts-ignore
+    // @ts-expect-error APP-PLUS 原生桥接提供 postMessage，通用 uni 类型未声明。
     uni.postMessage({
       data: {
         type: 'oauth-login-success',
@@ -105,8 +109,7 @@ async function handleCallback(options: Record<string, any>) {
     uni.removeStorageSync(savedRedirectKey)
     // 处理跳转（H5 直接进首页/原地址；App 原生场景由原生层接管）
     redirectAfterLogin(savedRedirect)
-  }
-  catch (e) {
+  } catch (e) {
     console.error('OAuth 登录失败:', e)
     toast.error('登录失败，请重试')
     redirectToLogin()
