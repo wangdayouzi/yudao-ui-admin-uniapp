@@ -64,13 +64,13 @@ const httpInterceptor = {
         break
       }
     }
-    if (!isToken && token) {
+    const isTenantLookup = ['/system/tenant/simple-list', '/system/tenant/get-by-website', '/system/tenant/get-id-by-name']
+      .some(url => options.url.split('?')[0].endsWith(url))
+    if (!isTenantLookup && !isToken && token) {
       options.header.Authorization = `Bearer ${token}`
     }
 
     // 4. 添加租户标识
-    const isTenantLookup = ['/system/tenant/simple-list', '/system/tenant/get-by-website', '/system/tenant/get-id-by-name']
-      .some(url => options.url.split('?')[0].endsWith(url))
     if (tenantEnable && tenantEnable === 'true' && !isTenantLookup) {
       const tenantId = useUserStore().tenantId
       if (tenantId != null && !isPositiveId(tenantId)) {

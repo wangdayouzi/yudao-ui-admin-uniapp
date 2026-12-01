@@ -3,7 +3,7 @@
     <wd-icon name="home" size="20px" color="#1890ff" />
     <view class="ml-16rpx flex flex-1 items-center justify-between" @click="handleOpen">
       <text class="text-28rpx text-[#333]">
-        {{ getWotPickerDisplay(tenantList, tenantId, { valueKey: 'id', labelKey: 'name', placeholder: '请选择租户' }) }}
+        {{ selectedTenant?.name || '请选择租户' }}
       </text>
     </view>
     <wd-picker
@@ -12,6 +12,7 @@
       :columns="tenantList"
       label-key="name"
       value-key="id"
+      root-portal
       @confirm="({ value }) => handleTenantConfirm(value[0])"
     />
   </view>
@@ -28,7 +29,6 @@ import {
   getTenantSimpleList,
 } from '@/api/login'
 import { useUserStore } from '@/store/user'
-import { getWotPickerDisplay } from '@/utils/wot'
 
 const props = defineProps<{
   preferredTenantId?: number
@@ -53,6 +53,7 @@ const tenantId = computed(
     || undefined,
 ) // 当前选中的租户
 const tenantPickerValue = computed(() => tenantId.value !== undefined ? [tenantId.value] : []) // Wot Picker 使用数组值
+const selectedTenant = computed(() => tenantList.value.find(tenant => tenant.id === tenantId.value))
 
 /** 获取租户列表，并根据域名/appId 自动选中租户 */
 async function fetchTenantList() {
@@ -64,21 +65,21 @@ async function fetchTenantList() {
     // 1. 并行获取租户列表和域名对应的租户
     const websiteTenantPromise = fetchTenantByWebsite()
     const list = await getTenantSimpleList()
-    tenantList.value = list || []
-
-    if (userStore.tenantId != null && !isPositiveId(userStore.tenantId)) {
-      return
-    }
+    tenantList.value = (list || []).flatMap((tenant) => {
+      const id = parseId(tenant.id)
+      return id !== undefined && id !== 0 ? [{ ...tenant, id }] : []
+    })
     // 2. 确定选中的租户：授权指定租户 > 域名/appId > store 中的租户 > 列表第一个
     const websiteTenant = await websiteTenantPromise
     let selectedTenantId: number | null = props.preferredTenantId || null
     // 2.1 授权未指定租户时，使用域名/appId 对应的租户
-    if (!selectedTenantId && websiteTenant?.id) {
-      selectedTenantId = websiteTenant.id
+    const websiteTenantId = parseId(websiteTenant?.id)
+    if (!selectedTenantId && tenantList.value.some(tenant => tenant.id === websiteTenantId)) {
+      selectedTenantId = websiteTenantId ?? null
     }
     // 2.2 如果没有从域名获取到，使用 store 中的租户
-    if (!selectedTenantId && userStore.tenantId) {
-      selectedTenantId = userStore.tenantId
+    if (!selectedTenantId && selectedTenant.value) {
+      selectedTenantId = selectedTenant.value.id
     }
     // 2.3 如果还是没有，使用列表第一个
     if (!selectedTenantId && tenantList.value.length > 0) {
@@ -97,10 +98,18 @@ async function fetchTenantList() {
 }
 
 /** 打开租户选择器 */
-function handleOpen() {
-  if (!props.disabled) {
-    pickerVisible.value.tenantId = true
+async function handleOpen() {
+  if (props.disabled || tenantLoading.value) {
+    return
   }
+  if (tenantList.value.length === 0) {
+    await fetchTenantList()
+  }
+  if (tenantList.value.length === 0) {
+    toast.warning('未能加载租户，请稍后重试')
+    return
+  }
+  pickerVisible.value.tenantId = true
 }
 
 /** 根据域名或 appId 获取租户 */
@@ -150,12 +159,12 @@ function validate(): boolean {
     toast.info('租户信息加载中，请稍后再试')
     return false
   }
-  if (!isPositiveId(tenantId.value)) {
+  if (!selectedTenant.value) {
     toast.warning('请选择租户')
     return false
   }
-  if (tenantId.value !== userStore.tenantId) {
-    userStore.setTenantId(tenantId.value)
+  if (selectedTenant.value.id !== userStore.tenantId) {
+    userStore.setTenantId(selectedTenant.value.id)
   }
   return true
 }
